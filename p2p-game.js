@@ -75,7 +75,17 @@
     const players = new Map(); // token -> player
     const tokenEls = new Map();
 
-    let deck = shuffle(QUESTIONS);
+    const BANKS = window.QUESTION_BANKS || {
+      trivia: { id: 'trivia', name: '🌍 決戰 100 題冷知識', shortName: '冷知識 100 題', questions: QUESTIONS }
+    };
+    let selectedBankId = 'trivia';
+    let countdownSeconds = 10;
+
+    function getCurrentBank() {
+      return BANKS[selectedBankId] || BANKS.trivia;
+    }
+
+    let deck = shuffle(getCurrentBank().questions);
     let deckIdx = 0;
     let phase = 'lobby';
     let paused = false;
@@ -110,11 +120,15 @@
       const isRevealed = phase === 'reveal' || phase === 'round_summary' || phase === 'game_over';
       const list = Array.from(players.values()).sort((a, b) => (parseInt(a.seatNo, 10) || 0) - (parseInt(b.seatNo, 10) || 0));
       const alive = list.filter(p => p.alive);
+      const bank = getCurrentBank();
       return {
         serverNow: Date.now(),
         phase,
         paused,
         fogMode,
+        bankId: bank.id,
+        bankName: bank.name,
+        countdownSeconds,
         roundNumber,
         roundQCount,
         roundInitialAlive,
@@ -167,61 +181,72 @@
     }
 
     // PeerJS Host Setup
-    const peer = new Peer(peerId);
-    peer.on('error', (err) => {
-      console.error('PeerJS Host error:', err);
-      $('h-room-pill').innerHTML = `連線異常 <strong style="color:#fda4af;">請重新整理</strong>`;
-    });
+    if (typeof Peer === 'undefined') {
+      $('h-room-pill').innerHTML = `離線模式（可先用模擬學生測試）`;
+    } else {
+      try {
+        const peer = new Peer(peerId);
+        peer.on('open', () => {
+          $('h-room-pill').innerHTML = `🟢 連線就緒・房號 <strong class="mono-num">${roomCode}</strong>`;
+        });
+        peer.on('error', (err) => {
+          console.error('PeerJS Host error:', err);
+          $('h-room-pill').innerHTML = `房號 <strong class="mono-num">${roomCode}</strong>（連線重試中）`;
+        });
 
-    peer.on('connection', (conn) => {
-      conn.on('open', () => {
-        try { conn.send({ type: 'state', state: buildState() }); } catch (_) {}
-      });
-      conn.on('data', (msg) => {
-        if (!msg || typeof msg !== 'object') return;
-        if (msg.type === 'join') {
-          const className = String(msg.className || '全班').trim().slice(0, 12) || '全班';
-          const seatNo = String(msg.seatNo || '').trim().slice(0, 6);
-          const name = String(msg.name || '').trim().slice(0, 14);
-          if (!seatNo || !name) return;
+        peer.on('connection', (conn) => {
+          conn.on('open', () => {
+            try { conn.send({ type: 'state', state: buildState() }); } catch (_) {}
+          });
+          conn.on('data', (msg) => {
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'join') {
+              const className = String(msg.className || '全班').trim().slice(0, 12) || '全班';
+              const seatNo = String(msg.seatNo || '').trim().slice(0, 6);
+              const name = String(msg.name || '').trim().slice(0, 14);
+              if (!seatNo || !name) return;
 
-          let token = msg.token || '';
-          let p = token ? players.get(token) : null;
-          if (!p) {
-            for (const ex of players.values()) {
-              if (!ex.isBot && ex.className === className && ex.seatNo === seatNo && ex.name === name) {
-                p = ex; token = ex.token; break;
+              let token = msg.token || '';
+              let p = token ? players.get(token) : null;
+              if (!p) {
+                for (const ex of players.values()) {
+                  if (!ex.isBot && ex.className === className && ex.seatNo === seatNo && ex.name === name) {
+                    p = ex; token = ex.token; break;
+                  }
+                }
+              }
+              if (!token) token = 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+              if (!p) {
+                const canAlive = phase === 'lobby' || (roundQCount <= 1 && (phase === 'reading' || phase === 'countdown'));
+                p = {
+                  token, className, seatNo, name,
+                  color: COLORS[players.size % COLORS.length],
+                  alive: canAlive, isBot: false, chips: 0, correct: 0, choice: null
+                };
+                players.set(token, p);
+              } else {
+                p.className = className; p.seatNo = seatNo; p.name = name;
+              }
+              conns.set(conn, token);
+              try { conn.send({ type: 'joined', token }); } catch (_) {}
+              broadcast();
+            } else if (msg.type === 'choose') {
+              const token = msg.token || conns.get(conn);
+              const p = token ? players.get(token) : null;
+              if (p && phase === 'countdown' && typeof msg.choice === 'boolean') {
+                p.choice = msg.choice;
+                broadcast();
               }
             }
-          }
-          if (!token) token = 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
-          if (!p) {
-            const canAlive = phase === 'lobby' || (roundQCount <= 1 && (phase === 'reading' || phase === 'countdown'));
-            p = {
-              token, className, seatNo, name,
-              color: COLORS[players.size % COLORS.length],
-              alive: canAlive, isBot: false, chips: 0, correct: 0, choice: null
-            };
-            players.set(token, p);
-          } else {
-            p.className = className; p.seatNo = seatNo; p.name = name;
-          }
-          conns.set(conn, token);
-          try { conn.send({ type: 'joined', token }); } catch (_) {}
-          broadcast();
-        } else if (msg.type === 'choose') {
-          const token = msg.token || conns.get(conn);
-          const p = token ? players.get(token) : null;
-          if (p && phase === 'countdown' && typeof msg.choice === 'boolean') {
-            p.choice = msg.choice;
-            broadcast();
-          }
-        }
-      });
-      conn.on('close', () => {
-        conns.delete(conn);
-      });
-    });
+          });
+          conn.on('close', () => {
+            conns.delete(conn);
+          });
+        });
+      } catch (err) {
+        console.error('Peer init failed:', err);
+      }
+    }
 
     function coordsFor(zone, idx, count) {
       if (zone === 'center') {
@@ -264,7 +289,7 @@
           $('h-reveal-strip').hidden = true;
           $('h-btn-pause').hidden = true;
           $('h-btn-step').hidden = false;
-          $('h-btn-step').textContent = '⏭️ 略過朗讀直接倒數 5 秒';
+          $('h-btn-step').textContent = `⏭️ 略過朗讀直接倒數 ${st.countdownSeconds || 10} 秒`;
         } else if (st.phase === 'countdown') {
           $('h-reveal-strip').hidden = true;
           $('h-btn-pause').hidden = true;
@@ -377,7 +402,7 @@
         return;
       }
       if (deckIdx >= deck.length) {
-        deck = shuffle(QUESTIONS); deckIdx = 0; roundNumber = 0;
+        deck = shuffle(getCurrentBank().questions); deckIdx = 0; roundNumber = 0;
       }
       if (customTokens) {
         const s = new Set(customTokens);
@@ -409,8 +434,9 @@
       clearTimers();
       window.GameAudio.stopSpeaking();
       phase = 'countdown';
-      phaseDurMs = 5000;
-      phaseEndsAt = Date.now() + 5000;
+      const durMs = Math.max(3, countdownSeconds) * 1000;
+      phaseDurMs = durMs;
+      phaseEndsAt = Date.now() + durMs;
       lastTickSec = null;
       window.GameAudio.playCountdownStart();
       broadcast();
@@ -427,12 +453,12 @@
             botTimers.push(setTimeout(() => {
               if (phase !== 'countdown') return;
               p.choice = ans; broadcast();
-            }, 500 + Math.random() * 900));
+            }, 600 + Math.random() * Math.min(2000, durMs * 0.25)));
           }
-        }, 450 + Math.random() * 3100);
+        }, 550 + Math.random() * Math.min(6200, durMs * 0.65));
         botTimers.push(t1);
       }
-      mainTimer = setTimeout(resolveQuestion, 5000);
+      mainTimer = setTimeout(resolveQuestion, durMs);
     }
 
     function resolveQuestion() {
@@ -546,10 +572,23 @@
       window.GameAudio.setMuted(m);
       $('h-btn-mute').textContent = m ? '🔇 靜音中' : '🔊 語音開啟';
     });
+    $('h-bank-select').addEventListener('change', () => {
+      selectedBankId = $('h-bank-select').value;
+      const bank = getCurrentBank();
+      deck = shuffle(bank.questions);
+      deckIdx = 0;
+      $('h-brand-title').textContent = `⚡ ${bank.name}`;
+      broadcast();
+    });
+    $('h-countdown-select').addEventListener('change', () => {
+      countdownSeconds = Number($('h-countdown-select').value) || 10;
+      $('h-lobby-sec-text').textContent = String(countdownSeconds);
+      broadcast();
+    });
     $('h-btn-reset').addEventListener('click', () => {
-      if (!confirm('確定要重新洗牌 100 題並歸零籌碼重開嗎？')) return;
+      if (!confirm('確定要回到待機畫面（可重新選擇題庫並洗牌）嗎？')) return;
       clearTimers(); window.GameAudio.stopSpeaking();
-      deck = shuffle(QUESTIONS); deckIdx = 0; roundNumber = 0; roundQCount = 0;
+      deck = shuffle(getCurrentBank().questions); deckIdx = 0; roundNumber = 0; roundQCount = 0;
       phase = 'lobby'; currentQ = null; phaseEndsAt = 0; roundWinners = [];
       for (const p of players.values()) { p.alive = true; p.chips = 0; p.correct = 0; p.choice = null; }
       broadcast();
@@ -698,8 +737,9 @@
       $('s-q-text').textContent = st.currentQ.question;
     }
     if (st.phase === 'reading') {
+      const sec = st.countdownSeconds || 10;
       $('s-timer').textContent = '🔊 聽題中'; $('s-feedback').hidden = false;
-      $('s-feedback').innerHTML = me.alive ? '👂 <strong>仔細聽題！</strong>唸完立即倒數 5 秒選邊！' : '👻 觀戰中，等場上剩 ≤ 5 人馬上全體復活！';
+      $('s-feedback').innerHTML = me.alive ? `👂 <strong>仔細聽題！</strong>唸完立即倒數 <strong>${sec} 秒</strong>選邊！` : '👻 觀戰中，等場上剩 ≤ 5 人馬上全體復活！';
       setStuChoiceBtns(null, false);
     } else if (st.phase === 'countdown') {
       $('s-feedback').hidden = false;

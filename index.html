@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>決戰100題冷知識｜全班即時連線中線生存戰</title>
   <meta name="description" content="免架站全班即時連線是非題生存遊戲：老師建立教室房間產生 QR Code，學生掃碼輸入班級座號姓名站上教室中線，每題唸完倒數5秒選邊對或錯！" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
@@ -13,11 +13,11 @@
   <!-- ==================== ROLE PICKER LANDING ==================== -->
   <main id="role-view" class="student-shell" style="justify-content:center;">
     <section class="student-join-card" style="text-align:center;">
-      <span class="chip-badge" style="margin-bottom:0.8rem;">⚡ 決戰 100 題冷知識</span>
+      <span class="chip-badge" style="margin-bottom:0.8rem;">⚡ 決戰教室中線生存戰</span>
       <h1 style="margin:0 0 0.5rem; font-size:1.65rem; font-weight:900;">教室中央分界線・全班連線生存戰</h1>
       <p style="margin:0 0 1.4rem; color:var(--ink-700); font-size:0.95rem; line-height:1.55;">
-        每題語音唸完自動倒數 <strong>5 秒</strong>選邊站（對站左邊、錯站右邊）！<br />
-        答錯立即淘汰，一路玩到剩 <strong>5 人以下</strong>每人獲贈獎勵籌碼一枚 🪙，再全體復活！
+        支援 <strong>冷知識 100 題／國中文學常識／國中英文試題</strong> 開局自由切換！<br />
+        每題語音唸完倒數 <strong>10 秒</strong>選邊站，留到最後 <strong>5 人以下</strong>每人獲贈獎勵籌碼一枚 🪙，再全體復活！
       </p>
 
       <div style="display:grid; gap:0.85rem;">
@@ -35,7 +35,7 @@
   <div id="host-view" class="host-shell" hidden>
     <header class="host-topbar">
       <div class="brand-cluster">
-        <h1 class="brand-title">⚡ 決戰 100 題冷知識</h1>
+        <h1 class="brand-title" id="h-brand-title">⚡ 決戰 100 題冷知識</h1>
         <div class="stat-strip">
           <span class="stat-pill" id="h-room-pill">房號 <strong class="mono-num">建立中...</strong></span>
           <span class="stat-pill" id="h-round">第 <strong>1</strong> 輪</span>
@@ -50,7 +50,7 @@
         <button id="h-btn-lb" class="btn btn-amber" type="button">🪙 籌碼排行榜</button>
         <button id="h-btn-fog" class="btn btn-ghost-dark" type="button">👀 即時看跑位</button>
         <button id="h-btn-mute" class="btn btn-ghost-dark" type="button">🔊 語音開啟</button>
-        <button id="h-btn-reset" class="btn btn-ghost-dark" type="button">🔄 重開</button>
+        <button id="h-btn-reset" class="btn btn-ghost-dark" type="button">🔄 換題庫／重開</button>
       </div>
     </header>
 
@@ -63,9 +63,30 @@
             <div style="font-size:0.9rem; font-weight:800; color:hsl(43,96%,66%); margin-bottom:0.25rem;">
               全班掃描 QR Code 或輸入網址＋房號 <strong id="h-room-code-text" class="mono-num">----</strong>，填上「班級・座號・姓名」入場！
             </div>
-            <div style="font-size:clamp(1.2rem, 2vw, 1.65rem); font-weight:900; line-height:1.35;">
-              唸完題目倒數 5 秒選邊站，留到最後 5 人以下獲贈獎勵籌碼一枚 🪙
+            <div style="font-size:clamp(1.12rem, 1.85vw, 1.5rem); font-weight:900; line-height:1.35;">
+              唸完題目倒數 <span id="h-lobby-sec-text">10</span> 秒選邊站，留到最後 5 人以下獲贈獎勵籌碼一枚 🪙
             </div>
+
+            <!-- Question Bank & Countdown Picker -->
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.55rem; margin-top:0.55rem;">
+              <label for="h-bank-select" style="font-size:0.84rem; font-weight:800; color:var(--chalk-300);">📚 選擇題庫：</label>
+              <select id="h-bank-select" style="padding:0.38rem 0.7rem; border-radius:10px; border:2px solid hsl(43,96%,56%); background:var(--bg-stage-elevated); color:var(--chalk-100); font-weight:800; font-size:0.88rem; cursor:pointer;">
+                <option value="trivia">🌍 決戰 100 題冷知識（100題）</option>
+                <option value="literature">📖 國中文學常識・中上（50題）</option>
+                <option value="english">🔤 國中英文試題・中上（50題）</option>
+                <option value="mixed">🔥 全科綜合大亂鬥（200題）</option>
+              </select>
+
+              <label for="h-countdown-select" style="font-size:0.84rem; font-weight:800; color:var(--chalk-300); margin-left:0.25rem;">⏱️ 答題秒數：</label>
+              <select id="h-countdown-select" style="padding:0.38rem 0.65rem; border-radius:10px; border:1px solid hsla(0,0%,100%,0.28); background:var(--bg-stage-elevated); color:var(--chalk-100); font-weight:800; font-size:0.88rem; cursor:pointer;">
+                <option value="10" selected>10 秒（推薦）</option>
+                <option value="8">8 秒</option>
+                <option value="12">12 秒</option>
+                <option value="15">15 秒</option>
+                <option value="5">5 秒（極限刺激）</option>
+              </select>
+            </div>
+
             <div class="join-url-box">
               <span>🔗</span>
               <strong id="h-join-url" class="mono-num">正在建立教室連線房間...</strong>
@@ -271,8 +292,8 @@
     </div>
   </div>
 
-  <script src="./questions-data.js"></script>
-  <script src="./audio.js"></script>
-  <script src="./p2p-game.js"></script>
+  <script src="./questions-data.js?v=3"></script>
+  <script src="./audio.js?v=3"></script>
+  <script src="./p2p-game.js?v=3"></script>
 </body>
 </html>
