@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>決戰100題冷知識｜全班即時連線中線生存戰</title>
+  <meta name="description" content="免架站全班即時連線是非題生存遊戲：老師建立教室房間產生 QR Code，學生掃碼輸入班級座號姓名站上教室中線，每題唸完倒數5秒選邊對或錯！" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <!-- ==================== ROLE PICKER LANDING ==================== -->
+  <main id="role-view" class="student-shell" style="justify-content:center;">
+    <section class="student-join-card" style="text-align:center;">
+      <span class="chip-badge" style="margin-bottom:0.8rem;">⚡ 決戰 100 題冷知識</span>
+      <h1 style="margin:0 0 0.5rem; font-size:1.65rem; font-weight:900;">教室中央分界線・全班連線生存戰</h1>
+      <p style="margin:0 0 1.4rem; color:var(--ink-700); font-size:0.95rem; line-height:1.55;">
+        每題語音唸完自動倒數 <strong>5 秒</strong>選邊站（對站左邊、錯站右邊）！<br />
+        答錯立即淘汰，一路玩到剩 <strong>5 人以下</strong>每人獲贈獎勵籌碼一枚 🪙，再全體復活！
+      </p>
+
+      <div style="display:grid; gap:0.85rem;">
+        <button id="btn-enter-host" type="button" class="btn btn-primary btn-lg" style="width:100%;">
+          📺 我是老師（開啟投影主畫面＋建立教室房間）
+        </button>
+        <button id="btn-enter-student" type="button" class="btn btn-amber btn-lg" style="width:100%;">
+          🙋 我是學生（輸入房號與班級座號加入）
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== HOST PROJECTOR VIEW ==================== -->
+  <div id="host-view" class="host-shell" hidden>
+    <header class="host-topbar">
+      <div class="brand-cluster">
+        <h1 class="brand-title">⚡ 決戰 100 題冷知識</h1>
+        <div class="stat-strip">
+          <span class="stat-pill" id="h-room-pill">房號 <strong class="mono-num">建立中...</strong></span>
+          <span class="stat-pill" id="h-round">第 <strong>1</strong> 輪</span>
+          <span class="stat-pill" id="h-progress">題目 <strong class="mono-num">0 / 100</strong></span>
+          <span class="stat-pill" id="h-alive">存活 <strong class="mono-num">0</strong> 人（目標 ≤ 5）</span>
+        </div>
+      </div>
+
+      <div class="toolbar-actions">
+        <button id="h-btn-qr" class="btn btn-ghost-dark" type="button">📱 放大 QR Code</button>
+        <button id="h-btn-bots" class="btn btn-ghost-dark" type="button">🤖 召喚模擬全班 (+25人)</button>
+        <button id="h-btn-lb" class="btn btn-amber" type="button">🪙 籌碼排行榜</button>
+        <button id="h-btn-fog" class="btn btn-ghost-dark" type="button">👀 即時看跑位</button>
+        <button id="h-btn-mute" class="btn btn-ghost-dark" type="button">🔊 語音開啟</button>
+        <button id="h-btn-reset" class="btn btn-ghost-dark" type="button">🔄 重開</button>
+      </div>
+    </header>
+
+    <main style="display:flex; flex-direction:column; flex:1;">
+      <section class="stage-banner">
+        <!-- Lobby Panel -->
+        <div id="h-lobby" class="lobby-panel">
+          <div class="qr-frame" id="h-qr-box" title="掃描加入教室戰場"></div>
+          <div>
+            <div style="font-size:0.9rem; font-weight:800; color:hsl(43,96%,66%); margin-bottom:0.25rem;">
+              全班掃描 QR Code 或輸入網址＋房號 <strong id="h-room-code-text" class="mono-num">----</strong>，填上「班級・座號・姓名」入場！
+            </div>
+            <div style="font-size:clamp(1.2rem, 2vw, 1.65rem); font-weight:900; line-height:1.35;">
+              唸完題目倒數 5 秒選邊站，留到最後 5 人以下獲贈獎勵籌碼一枚 🪙
+            </div>
+            <div class="join-url-box">
+              <span>🔗</span>
+              <strong id="h-join-url" class="mono-num">正在建立教室連線房間...</strong>
+              <button id="h-btn-copy" class="btn btn-ghost-dark" type="button" style="padding:0.22rem 0.55rem; font-size:0.78rem;">複製網址</button>
+            </div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:0.55rem; min-width:210px;">
+            <button id="h-btn-start" class="btn btn-primary btn-lg" type="button">🚀 開始第 1 輪生存戰</button>
+            <span id="h-player-count" style="font-size:0.84rem; text-align:center; color:var(--chalk-300);">目前已入場：0 位學生</span>
+          </div>
+        </div>
+
+        <!-- Active Question Panel -->
+        <div id="h-question-panel" hidden>
+          <div class="question-header-row">
+            <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+              <span class="category-tag" id="h-q-cat">天文太空</span>
+              <span style="font-size:0.9rem; font-weight:700; color:var(--chalk-300);" id="h-q-meta">第 1 輪・第 1 題</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:0.45rem;">
+              <button id="h-btn-pause" class="btn btn-ghost-dark" type="button" style="padding:0.32rem 0.72rem; font-size:0.82rem;" hidden>⏸️ 暫停講解</button>
+              <button id="h-btn-step" class="btn btn-ghost-dark" type="button" style="padding:0.32rem 0.72rem; font-size:0.82rem;">⏭️ 略過朗讀直接倒數</button>
+            </div>
+          </div>
+
+          <div class="question-main-layout">
+            <p class="question-text" id="h-q-text">題目載入中...</p>
+            <div class="timer-orb" id="h-timer-orb">
+              <span class="timer-label" id="h-timer-label">🔊 語音唸題中</span>
+              <span class="timer-digits mono-num" id="h-timer-digits">聽題</span>
+            </div>
+          </div>
+
+          <div class="reveal-strip" id="h-reveal-strip" hidden>
+            <span class="reveal-answer-pill is-true" id="h-reveal-pill">⭕ 正確答案：對</span>
+            <div class="explanation-text" id="h-reveal-exp"></div>
+            <span class="stat-pill" id="h-reveal-sum"></span>
+          </div>
+        </div>
+
+        <div class="progress-track">
+          <div class="progress-fill" id="h-progress-fill" style="width:0%"></div>
+        </div>
+      </section>
+
+      <!-- Classroom Center-Line Arena -->
+      <section class="arena-wrapper">
+        <div class="arena-floor">
+          <div class="court-half court-left" id="h-court-left">
+            <div class="court-header">
+              <span class="court-badge">⭕ 對（TRUE）</span>
+              <span class="court-count mono-num" id="h-count-left">0 人</span>
+            </div>
+            <div class="court-watermark"><span>⭕</span><span style="font-size:0.42em;margin-top:-0.15em;">對</span></div>
+          </div>
+
+          <div class="center-classroom-line"></div>
+          <div class="center-line-tag" id="h-center-tag">教室中線（0 人就位）</div>
+
+          <div class="court-half court-right" id="h-court-right">
+            <div class="court-header">
+              <span class="court-count mono-num" id="h-count-right">0 人</span>
+              <span class="court-badge">❌ 錯（FALSE）</span>
+            </div>
+            <div class="court-watermark"><span>❌</span><span style="font-size:0.42em;margin-top:-0.15em;">錯</span></div>
+          </div>
+
+          <div class="tokens-layer" id="h-tokens-layer"></div>
+        </div>
+
+        <div class="spectator-bench">
+          <span class="bench-title" id="h-bench-title">👻 本輪淘汰觀戰區（0 人，等場上剩 ≤ 5 人即全體復活）：</span>
+          <div class="bench-list" id="h-bench-list">
+            <span style="font-size:0.8rem; color:hsla(0,0%,100%,0.48);">尚無人淘汰</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== STUDENT VIEW ==================== -->
+  <main id="student-view" class="student-shell" hidden>
+    <section id="s-join-card" class="student-join-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.85rem;">
+        <span class="chip-badge">⚡ 決戰 100 題冷知識</span>
+        <button id="s-btn-back-role" type="button" class="btn btn-soft" style="padding:0.32rem 0.65rem; font-size:0.78rem;">切換角色</button>
+      </div>
+
+      <h1 style="margin:0 0 0.35rem; font-size:1.5rem; font-weight:900;">站上教室中央分界線！</h1>
+      <p style="margin:0 0 1.15rem; color:var(--ink-700); font-size:0.92rem;">
+        輸入老師大螢幕上的房號與你的「班級・座號・姓名」即可立即加入！
+      </p>
+
+      <form id="s-join-form">
+        <div class="field-group">
+          <label for="s-inp-room">教室房號（4位數字）</label>
+          <input id="s-inp-room" type="text" inputmode="numeric" class="field-input mono-num" placeholder="例：4829" maxlength="8" required />
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+          <div class="field-group">
+            <label for="s-inp-class">班級</label>
+            <input id="s-inp-class" type="text" class="field-input" placeholder="例：801" maxlength="12" required />
+          </div>
+          <div class="field-group">
+            <label for="s-inp-seat">座號</label>
+            <input id="s-inp-seat" type="text" inputmode="numeric" class="field-input mono-num" placeholder="例：12" maxlength="6" required />
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="s-inp-name">姓名</label>
+          <input id="s-inp-name" type="text" class="field-input" placeholder="請輸入姓名" maxlength="14" required />
+        </div>
+        <p id="s-join-err" style="color:var(--false-primary); font-size:0.88rem; font-weight:700; margin:0 0 0.75rem;" hidden></p>
+        <button id="s-btn-join" type="submit" class="btn btn-primary btn-lg" style="width:100%;">🏃 進入教室選邊戰場</button>
+      </form>
+    </section>
+
+    <section id="s-arena" hidden style="display:flex; flex-direction:column; gap:0.8rem; flex:1;">
+      <header class="student-topbar">
+        <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+          <span id="s-me-badge" style="font-weight:900; font-size:0.95rem;"></span>
+          <span id="s-me-status" class="status-tag alive">🟢 場上存活</span>
+        </div>
+        <span class="chip-badge" id="s-me-chips">🪙 0 枚</span>
+      </header>
+
+      <div class="student-question-box">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.45rem;">
+          <span class="category-tag" id="s-q-meta" style="font-size:0.78rem;">等待開戰</span>
+          <span id="s-timer" class="mono-num" style="font-size:1.15rem; font-weight:900; color:hsl(43,98%,65%);">準備中</span>
+        </div>
+        <p id="s-q-text" style="margin:0; font-size:1.15rem; font-weight:800; line-height:1.45;">
+          已連上老師教室！請注視前方投影幕，等老師按下開始...
+        </p>
+        <div id="s-feedback" hidden style="margin-top:0.75rem; padding:0.65rem 0.85rem; border-radius:10px; background:hsla(0,0%,100%,0.1); font-size:0.92rem; line-height:1.45;"></div>
+      </div>
+
+      <div class="student-choice-arena">
+        <button id="s-btn-true" type="button" class="choice-half-btn left-true" disabled>
+          <span class="choice-symbol">⭕</span>
+          <span class="choice-word">對</span>
+          <span class="choice-sub" id="s-sub-true">站左邊</span>
+        </button>
+        <div class="center-classroom-line"></div>
+        <div id="s-marker" class="center-line-tag" style="top:16%; transition:left 0.35s cubic-bezier(0.22,1,0.36,1);">📍 站在中線上</div>
+        <button id="s-btn-false" type="button" class="choice-half-btn right-false" disabled>
+          <span class="choice-symbol">❌</span>
+          <span class="choice-word">錯</span>
+          <span class="choice-sub" id="s-sub-false">站右邊</span>
+        </button>
+      </div>
+
+      <div style="background:var(--bg-card); border-radius:12px; padding:0.65rem 0.9rem; border:1px solid var(--line-border); display:flex; align-items:center; justify-content:space-between; font-size:0.84rem; font-weight:700; color:var(--ink-700);">
+        <span id="s-alive-counter">場上存活：0 人</span>
+        <span>剩 ≤ 5 人獲贈籌碼 🪙</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODALS ==================== -->
+  <div class="overlay-backdrop" id="h-summary-modal" hidden>
+    <div class="modal-card" style="text-align:center;">
+      <div id="h-sum-badge" style="font-size:0.9rem; font-weight:800; color:var(--true-primary); margin-bottom:0.35rem;"></div>
+      <h2 id="h-sum-title" style="margin:0 0 0.5rem; font-size:1.85rem; font-weight:900;"></h2>
+      <p id="h-sum-sub" style="margin:0 0 1rem; color:var(--ink-700); font-weight:600;"></p>
+      <div class="winners-grid" id="h-sum-winners"></div>
+      <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:0.75rem; margin-top:1.3rem;">
+        <button id="h-btn-revive" class="btn btn-primary btn-lg" type="button">⚡ 全體復活！下一輪再戰！</button>
+        <button id="h-btn-retry-wipeout" class="btn btn-soft" type="button" hidden>↩️ 讓剛剛場上的人原地重戰一題</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay-backdrop" id="h-qr-modal" hidden>
+    <div class="modal-card" style="text-align:center; max-width:460px;">
+      <h2 style="margin:0 0 0.4rem; font-size:1.45rem; font-weight:900;">📱 全班掃碼入場</h2>
+      <p style="margin:0 0 1rem; color:var(--ink-700); font-size:0.95rem;">
+        教室房號：<strong id="h-modal-room-code" class="mono-num" style="font-size:1.35rem; color:var(--false-primary);">----</strong>
+      </p>
+      <div class="qr-frame" id="h-modal-qr-box" style="width:240px; height:240px; margin:0 auto 1rem; border:2px solid var(--line-border);"></div>
+      <div id="h-modal-join-url" class="mono-num" style="background:var(--bg-floor); padding:0.65rem; border-radius:10px; font-weight:800; word-break:break-all; margin-bottom:1rem; font-size:0.85rem;"></div>
+      <button id="h-btn-close-qr" class="btn btn-primary" type="button">關閉視窗</button>
+    </div>
+  </div>
+
+  <div class="overlay-backdrop" id="h-lb-modal" hidden>
+    <div class="modal-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; margin-bottom:1rem; flex-wrap:wrap;">
+        <h2 style="margin:0; font-size:1.45rem; font-weight:900;">🪙 全班獎勵籌碼排行榜</h2>
+        <div style="display:flex; gap:0.5rem;">
+          <button id="h-btn-export-csv" class="btn btn-primary" type="button">📥 匯出成績 CSV</button>
+          <button id="h-btn-close-lb" class="btn btn-soft" type="button">關閉</button>
+        </div>
+      </div>
+      <div style="max-height:58vh; overflow-y:auto;">
+        <table class="clean-table">
+          <thead>
+            <tr><th>名次</th><th>班級</th><th>座號</th><th>姓名</th><th>獎勵籌碼</th><th>累計答對</th></tr>
+          </thead>
+          <tbody id="h-lb-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="./questions-data.js"></script>
+  <script src="./audio.js"></script>
+  <script src="./p2p-game.js"></script>
+</body>
+</html>
